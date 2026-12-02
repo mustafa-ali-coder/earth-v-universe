@@ -1,0 +1,1217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="The Universe has taken Earth to court. You are the defence lawyer.">
+<title>The Universe v. Earth</title>
+
+<!--
+  THE UNIVERSE v. EARTH: an interactive courtroom trial
+
+  This one file has three parts:
+    1. CSS  (inside <style>)  : how everything looks
+    2. HTML (inside <body>)   : the three screens and the courtroom drawing
+    3. JS   (inside <script>) : the trial's content and the game rules
+
+  It uses no libraries, no images and no internet connection.
+-->
+
+<style>
+/* ==========================================================
+   PART 1: CSS
+   ========================================================== */
+
+/* --- 1a. Colours and fonts. Named once here, reused everywhere. --- */
+:root {
+  --space:   #070a12;   /* page background            */
+  --panel:   #101829;   /* boxes                      */
+  --line:    #2a3755;   /* borders                    */
+  --text:    #e9edf6;
+  --muted:   #a3b0ca;
+  --amber:   #ffb454;   /* the judge's glowing disk   */
+  --teal:    #62d6c6;   /* Earth / good for Earth     */
+  --coral:   #ff7a6b;   /* guilty / bad for Earth     */
+  --title: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --body:  system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(ellipse at 50% -10%, #1a2340 0%, var(--space) 60%) fixed var(--space);
+  color: var(--text);
+  font: 1rem/1.55 var(--body);
+  isolation: isolate;                    /* keeps the stars in front of this background */
+}
+
+/* --- 1b. Background stars. JavaScript fills in their positions. --- */
+#stars {
+  position: fixed; top: 0; left: 0;
+  width: 1px; height: 1px;
+  border-radius: 50%;
+  z-index: -1;
+  transition: opacity 1.5s;
+  animation: twinkle 5s ease-in-out infinite alternate;
+}
+@keyframes twinkle { from { filter: brightness(0.7); } to { filter: brightness(1.25); } }
+
+/* Count V (light pollution) really does wash out the stars. */
+#skyglow {
+  position: fixed; inset: 0; z-index: -1;
+  background: linear-gradient(to top, #8a5a2acc, #4a362099 60%, #2a2a3a66);
+  opacity: 0; transition: opacity 1.5s; pointer-events: none;
+}
+/* --glow is how bad it still is: 1 at first, down to 0 as the player switches lights off. */
+body.fx-glow #stars   { opacity: calc(1 - 0.94 * var(--glow, 1)); }
+body.fx-glow #skyglow { opacity: var(--glow, 1); }
+
+/* --- 1c. Shared pieces: buttons, headings, focus ring --- */
+h1, h2, h3 { font-family: var(--title); font-weight: 700; line-height: 1.15; text-wrap: balance; margin: 0; }
+
+button {
+  font: inherit; color: inherit; cursor: pointer;
+  min-height: 48px;                      /* big enough for a thumb */
+  border-radius: 6px;
+}
+.primary {
+  background: var(--amber); color: #1d1204;
+  border: 0; padding: 0.8rem 1.6rem; font-weight: 700;
+  box-shadow: 0 0 28px #ffb45455;
+  transition: background 0.15s, transform 0.1s;
+}
+.primary:hover  { background: #ffc67d; }
+.primary:active { transform: translateY(2px); }
+:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; }
+#speaker:focus, #verdict-title:focus { outline: none; }   /* focused by code for screen readers */
+
+/* --- 1d. Intro screen --- */
+#intro {
+  min-height: 100vh; padding: 2rem 1.25rem;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; gap: 1.25rem;
+}
+#intro h1 { font-size: clamp(2.6rem, 11vw, 6.5rem); line-height: 0.98; text-shadow: 0 0 40px #ffb45466; }
+#intro h1 .versus { display: block; font-size: 0.32em; font-style: italic; color: var(--amber); margin: 0.35em 0; }
+#intro p { text-wrap: balance; max-width: 34rem; margin: 0; font-size: 1.1rem; }
+#intro .hint { color: var(--muted); font-size: 0.95rem; }
+.eclipse { width: min(150px, 34vw); overflow: visible; }
+.eclipse .corona { transform-origin: 50% 50%; animation: breathe 4s ease-in-out infinite alternate; }
+@keyframes breathe { from { transform: scale(0.96); } to { transform: scale(1.08); } }
+
+/* --- 1e. Trial screen layout: one column on phones, two on wide screens --- */
+#trial { max-width: 1240px; margin: 0 auto; padding: 0.75rem 1rem 2rem; }
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; color: var(--muted); font-size: 0.95rem; }
+#mute { background: none; border: 1px solid var(--line); padding: 0 0.9rem; min-height: 44px; white-space: nowrap; }
+.court { display: grid; gap: 0.9rem; margin-top: 0.6rem; }
+.court > * { min-width: 0; }
+@media (min-width: 900px) {
+  .court { grid-template-columns: 1.15fr 1fr; gap: 1.75rem; align-items: start; margin-top: 1.25rem; }
+  .view  { position: sticky; top: 1rem; }
+}
+
+/* --- 1f. Verdict meter --- */
+.meter-labels { display: flex; justify-content: space-between; font-size: 0.9rem; color: var(--muted); }
+.meter-labels strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.meter { height: 14px; margin-top: 0.3rem; border-radius: 7px; background: #1a2338; border: 1px solid var(--line); overflow: hidden; }
+#meter-fill { height: 100%; width: 100%; transform-origin: left; transition: transform 0.7s ease-out, background 0.7s; }
+
+/* --- 1g. Dialogue box --- */
+.dialogue { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1.1rem; }
+#heading { color: var(--amber); font-size: 1.25rem; margin-bottom: 0.7rem; }
+#speaker { font: 700 1rem var(--body); color: var(--teal); }
+#speech { font-family: var(--title); font-size: 1.15rem; margin: 0.25rem 0 0; }
+#exhibit { margin: 0.9rem 0 0; padding: 0.7rem 0.9rem; background: #0a1020; border: 1px dashed var(--amber); border-radius: 4px; }
+#exhibit b { display: block; color: var(--amber); }
+#ruling { display: inline-block; margin: 0 0 0.8rem; padding: 0.15rem 0.7rem; border: 2px solid; border-radius: 4px; font-weight: 800; transform: rotate(-2deg); animation: stamp 0.3s ease-out; }
+#ruling.up   { color: var(--teal); }
+#ruling.flat { color: var(--amber); }
+#ruling.down { color: var(--coral); }
+@keyframes stamp { from { transform: rotate(-9deg) scale(1.7); opacity: 0; } }
+
+#note { margin: 0.9rem 0 0; color: var(--muted); font-size: 0.95rem; }
+#choices { display: grid; gap: 0.6rem; margin-top: 0.6rem; }
+
+/* A reply card: a grip to drag it by, and a button to tap. */
+.card { display: flex; border-radius: 6px; background: #18223a; border: 1px solid #3a4a70; transition: background 0.15s, border-color 0.15s; }
+.card:hover { background: #213052; border-color: var(--teal); }
+.card button { flex: 1; text-align: left; padding: 0.75rem 0.9rem 0.75rem 0.2rem; background: none; border: 0; }
+.grip {
+  flex: none; width: 46px; display: grid; place-content: center; text-align: center; line-height: 1.1;
+  color: var(--teal); font-weight: 800; cursor: grab;
+  touch-action: none; user-select: none; -webkit-user-select: none;   /* a finger here drags the card, not the page */
+}
+.card.ghost { position: fixed; z-index: 10; width: min(300px, 80vw); pointer-events: none; opacity: 0.95; transform: translate(-50%, -50%) rotate(-3deg); border-color: var(--amber); box-shadow: 0 12px 30px #000a; }
+
+#choices .objection {
+  background: var(--coral); color: #2a0703; border: 0; min-height: 60px;
+  font: 800 1.35rem var(--body); letter-spacing: 0.06em;
+  box-shadow: 0 6px 0 #a3382c; transition: transform 0.1s, box-shadow 0.1s;
+}
+#choices .objection:active { transform: translateY(5px); box-shadow: 0 1px 0 #a3382c; }
+#choices .plain { background: none; border: 1px solid #3a4a70; padding: 0.6rem 0.9rem; }
+#choices .plain:hover { border-color: var(--teal); }
+#choices input[type=range] { width: 100%; height: 48px; margin: 0; accent-color: var(--amber); touch-action: pan-y; }
+#choices output { text-align: center; font-weight: 700; color: var(--amber); font-variant-numeric: tabular-nums; }
+
+/* --- 1h. The courtroom drawing, and the things that happen on top of it --- */
+#stage-wrap { position: relative; border-radius: 8px; transition: box-shadow 0.15s; }
+#stage-wrap.drop-here { box-shadow: 0 0 0 2px var(--amber); }
+#stage-wrap.hover     { box-shadow: 0 0 0 4px var(--teal), 0 0 40px #62d6c688; }
+#stage .character, #jury { cursor: pointer; }
+
+/* What a character says when you poke them. */
+#bubble { position: absolute; left: 50%; top: 0; transform: translateX(-50%); width: max-content; max-width: 94%; margin: 0; padding: 0.3rem 0.8rem; border-radius: 14px; background: #f4efe2; color: #1d1204; font-weight: 600; font-size: 0.95rem; text-align: center; pointer-events: none; }
+
+/* The repair job: six big targets drifting through the courtroom. */
+#arena { position: absolute; inset: 0; }
+#arena button { position: absolute; width: 52px; height: 52px; margin: -26px 0 0 -26px; padding: 0; border-radius: 50%; border: 2px solid var(--amber); background: #070a12cc; font-size: 1.6rem; line-height: 1; animation: drift 1.6s ease-in-out infinite alternate; }
+#arena button:nth-child(even) { animation-direction: alternate-reverse; animation-duration: 2.1s; }
+#arena button.fixed { border-color: var(--teal); background: #0c2b33cc; animation: pop 0.3s ease-out; }
+@keyframes drift { from { transform: translate(-7px, 5px); } to { transform: translate(7px, -5px); } }
+@keyframes pop { from { transform: scale(1.7); } }
+
+#stage { display: block; width: 100%; height: auto; }
+#stage .character { opacity: 0.8; transition: opacity 0.4s; }
+#stage .character.speaking { opacity: 1; }
+#stage .character.speaking .bob { animation: bob 0.5s ease-in-out infinite alternate; }
+@keyframes bob { to { transform: translateY(-5px); } }
+#stage .disk { transition: filter 0.4s; }
+#stage .speaking .disk { filter: drop-shadow(0 0 12px #ffb454); }
+#stage .juror { fill: #33405f; transition: fill 0.6s; }
+#stage .juror.for-earth { fill: #ffe9b8; filter: drop-shadow(0 0 5px #ffd98a); }
+#stage .witness { display: none; }
+#stage .witness.called { display: block; }
+
+/* Earth's injuries: each count adds one. It fades as the player repairs it.
+   If it is never repaired, it stays on Earth for the rest of the trial. */
+.fx { opacity: 0; transition: opacity 0.8s; }
+body.fx-debris     .fx.debris     { opacity: var(--debris, 1); }
+body.fx-heat       .fx.heat       { opacity: var(--heat, 1); }
+body.fx-extinction .fx.extinction { opacity: var(--extinction, 1); }
+body.fx-war        .fx.war        { opacity: var(--war, 1); }
+.fx.debris .orbiters { transform-origin: 530px 245px; animation: orbit 14s linear infinite; }
+@keyframes orbit { to { transform: rotate(360deg); } }
+.fx.war circle { animation: flash 1.1s steps(2) infinite; }
+.fx.war circle:nth-child(2) { animation-delay: 0.4s; }
+.fx.war circle:nth-child(3) { animation-delay: 0.7s; }
+@keyframes flash { 50% { opacity: 0.1; } }
+
+/* --- 1i. Verdict screen --- */
+#verdict { max-width: 760px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+#verdict-title { font-size: clamp(2.2rem, 8vw, 4rem); }
+#verdict-title.good { color: var(--teal);  text-shadow: 0 0 30px #62d6c655; }
+#verdict-title.mid  { color: var(--amber); text-shadow: 0 0 30px #ffb45455; }
+#verdict-title.bad  { color: var(--coral); text-shadow: 0 0 30px #ff7a6b55; }
+#verdict .score { color: var(--muted); margin: 0.4rem 0 1.2rem; }
+#verdict .ruling-text { font-family: var(--title); font-size: 1.25rem; margin: 0 0 1rem; }
+#verdict h3 { margin: 1.75rem 0 0.4rem; color: var(--amber); }
+#verdict ul { margin: 0; padding-left: 1.2rem; }
+#verdict li { margin: 0.35rem 0; }
+#verdict details { border-top: 1px solid var(--line); padding: 0.5rem 0; }
+#verdict .files { margin: 2rem 0; border-bottom: 1px solid var(--line); }
+#verdict summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; }
+#verdict summary::before { content: "+"; width: 1.4rem; color: var(--amber); }
+#verdict details[open] summary::before { content: "\2212"; }
+#verdict a { color: var(--teal); overflow-wrap: anywhere; }
+#log .up { color: var(--teal); } #log .flat { color: var(--amber); } #log .down { color: var(--coral); }
+
+/* Respect people who have asked their device for less movement. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+
+<body>
+<!-- ==========================================================
+     PART 2: HTML. Three screens; JavaScript shows one at a time.
+     ========================================================== -->
+
+<div id="stars" aria-hidden="true"></div>
+<div id="skyglow" aria-hidden="true"></div>
+
+<!-- SCREEN 1: INTRO -->
+<main id="intro">
+  <svg class="eclipse" viewBox="0 0 100 100" aria-hidden="true">
+    <defs><radialGradient id="corona"><stop offset=".55" stop-color="#ffb454"/><stop offset=".7" stop-color="#ffb454" stop-opacity=".35"/><stop offset="1" stop-color="#ffb454" stop-opacity="0"/></radialGradient></defs>
+    <circle class="corona" cx="50" cy="50" r="50" fill="url(#corona)"/>
+    <circle cx="50" cy="50" r="30" fill="#070a12"/>
+  </svg>
+  <h1>THE UNIVERSE <span class="versus">versus</span> EARTH</h1>
+  <p>After 4.5 billion years of patience, the Universe is pressing charges: littering, arson, mass eviction, fighting, and contempt of cosmos.</p>
+  <p>You are Earth's defence lawyer. There is one problem. <strong>Your client did it.</strong></p>
+  <button class="primary" id="enter">Enter the Courtroom</button>
+  <p class="hint">Takes about 8 minutes. The charges and figures are real, with sources at the end.</p>
+</main>
+
+<!-- SCREEN 2: THE TRIAL -->
+<main id="trial" hidden>
+  <div class="topbar">
+    <span id="progress"></span>
+    <button id="mute" type="button">Sound on</button>
+  </div>
+
+  <div class="court">
+    <div class="view">
+      <!-- The courtroom: one SVG drawing. Coordinates are x 0-640, y 0-400. -->
+      <div id="stage-wrap">
+      <svg id="stage" viewBox="0 0 640 400" role="img" aria-label="A courtroom in space. The judge is a black hole in a wig. The Universe prosecutes. Earth sits in the dock.">
+        <defs>
+          <radialGradient id="ocean" cx=".35" cy=".3"><stop offset="0" stop-color="#6cc4ff"/><stop offset="1" stop-color="#1b5fa8"/></radialGradient>
+          <radialGradient id="venusG" cx=".35" cy=".3"><stop offset="0" stop-color="#ffe7ae"/><stop offset="1" stop-color="#c98a3c"/></radialGradient>
+          <radialGradient id="marsG" cx=".35" cy=".3"><stop offset="0" stop-color="#f09a6a"/><stop offset="1" stop-color="#9c3f22"/></radialGradient>
+          <radialGradient id="galaxyG"><stop offset="0" stop-color="#fff3d6"/><stop offset=".35" stop-color="#b9a7ff"/><stop offset="1" stop-color="#4a5bd0" stop-opacity="0"/></radialGradient>
+          <linearGradient id="diskG"><stop offset="0" stop-color="#ff7a3c"/><stop offset=".5" stop-color="#fff0c9"/><stop offset="1" stop-color="#ff9a3c"/></linearGradient>
+          <linearGradient id="woodG" x2="0" y2="1"><stop offset="0" stop-color="#3b4a72"/><stop offset="1" stop-color="#1b2540"/></linearGradient>
+          <linearGradient id="pillarG"><stop offset="0" stop-color="#182240"/><stop offset=".5" stop-color="#33436e"/><stop offset="1" stop-color="#182240"/></linearGradient>
+        </defs>
+
+        <!-- pillars and floor -->
+        <g opacity=".75">
+          <rect x="12" y="62" width="30" height="300" fill="url(#pillarG)"/><rect x="4" y="52" width="46" height="12" fill="#33436e"/>
+          <rect x="598" y="62" width="30" height="300" fill="url(#pillarG)"/><rect x="590" y="52" width="46" height="12" fill="#33436e"/>
+        </g>
+        <ellipse cx="320" cy="386" rx="320" ry="26" fill="#141d35"/>
+
+        <!-- the jury: 12 stars, added by JavaScript -->
+        <g id="jury"></g>
+
+        <!-- THE JUDGE: a black hole with one eye and a small powdered wig.
+             The disk is drawn in two halves: the back half goes behind the
+             black hole and the front half goes across it. -->
+        <g class="character" data-who="judge">
+          <g class="disk" transform="rotate(-9 320 136)">
+            <path d="M212 136 A108 24 0 0 1 428 136" fill="none" stroke="url(#diskG)" stroke-width="9"/>
+            <circle cx="320" cy="136" r="55" fill="none" stroke="url(#diskG)" stroke-width="4"/>
+            <circle cx="320" cy="136" r="50" fill="#000"/>
+            <path d="M212 136 A108 24 0 0 0 428 136" fill="none" stroke="url(#diskG)" stroke-width="9"/>
+          </g>
+          <ellipse cx="320" cy="122" rx="21" ry="13" fill="#ffb454"/>
+          <ellipse cx="320" cy="122" rx="5" ry="12" fill="#1d1204"/>
+          <path d="M295 109l50 0" stroke="#ffb454" stroke-width="4" stroke-linecap="round"/>
+          <g fill="#e6e3d8" stroke="#a9a595" stroke-width="1.5">
+            <circle cx="266" cy="104" r="11"/><circle cx="374" cy="104" r="11"/>
+            <circle cx="276" cy="88" r="12"/><circle cx="364" cy="88" r="12"/>
+            <circle cx="293" cy="77" r="13"/><circle cx="347" cy="77" r="13"/><circle cx="320" cy="72" r="15"/>
+          </g>
+          <path d="M214 196h212l22 56H192z" fill="url(#woodG)" stroke="#52648f"/>
+          <text x="320" y="233" text-anchor="middle" fill="#ffdfae" font-family="Georgia,serif" font-size="25">Sagittarius A*</text>
+        </g>
+
+        <!-- THE PROSECUTOR: the Universe, with a spiral galaxy for a head -->
+        <g class="character" data-who="universe">
+          <g class="bob">
+            <path d="M112 225 Q60 250 50 360 H176 Q166 250 112 225Z" fill="#1b1640" stroke="#5c55a8"/>
+            <g fill="#dcd6ff"><circle cx="90" cy="290" r="2"/><circle cx="130" cy="275" r="1.5"/><circle cx="112" cy="318" r="2"/><circle cx="148" cy="330" r="1.5"/><circle cx="74" cy="338" r="1.5"/><circle cx="99" cy="262" r="1.5"/></g>
+            <ellipse cx="112" cy="190" rx="66" ry="52" fill="url(#galaxyG)"/>
+            <path d="M112 190 m-8 -20 C150 150 180 190 158 220 M112 190 m8 20 C74 232 44 190 66 160" fill="none" stroke="#e3dcff" stroke-width="5" stroke-linecap="round" opacity=".75"/>
+            <g fill="#1a1238"><circle cx="97" cy="188" r="6"/><circle cx="127" cy="188" r="6"/></g>
+            <path d="M86 174l18 6M138 174l-18 6" stroke="#1a1238" stroke-width="4" stroke-linecap="round"/>
+            <path d="M100 209 Q112 201 124 209" fill="none" stroke="#1a1238" stroke-width="4" stroke-linecap="round"/>
+          </g>
+          <rect x="52" y="312" width="122" height="62" rx="3" fill="url(#woodG)" stroke="#52648f"/>
+          <text x="113" y="348" text-anchor="middle" fill="#cfd8f2" font-family="Georgia,serif" font-size="22">Universe</text>
+        </g>
+
+        <!-- THE DEFENDANT: Earth -->
+        <g class="character" data-who="earth">
+          <g class="bob">
+            <circle cx="530" cy="245" r="56" fill="url(#ocean)"/>
+            <g fill="#4fae6a"><path d="M488 218q18-24 36-21q8 12-6 18q-4 14-18 14z"/><path d="M552 200q22 10 27 31q-14 2-21-8q-12-6-6-23z"/><path d="M490 272q20-3 26 14q-2 12-10 11q-12-8-16-25z"/><path d="M552 274q16-5 25-1q-7 17-19 22z"/></g>
+            <g class="fx heat"><circle cx="530" cy="245" r="57" fill="#ff4a1c" opacity=".42"/></g>
+            <g fill="#08203c"><circle cx="512" cy="240" r="6"/><circle cx="548" cy="240" r="6"/></g>
+            <path id="earth-brows" d="" stroke="#08203c" stroke-width="4" stroke-linecap="round" fill="none"/>
+            <path id="earth-mouth" d="" stroke="#08203c" stroke-width="4" stroke-linecap="round" fill="none"/>
+            <path id="earth-tear" d="M506 250q-7 13 0 16q8-3 0-16z" fill="#d8f2ff" hidden/>
+            <g class="fx war" fill="#ffd24a"><circle cx="503" cy="214" r="6"/><circle cx="566" cy="262" r="5"/><circle cx="560" cy="215" r="5"/></g>
+          </g>
+          <g class="fx debris"><g class="orbiters" fill="#c3cad8">
+            <rect x="452" y="240" width="10" height="5"/><rect x="528" y="166" width="7" height="7"/><rect x="600" y="250" width="9" height="4"/>
+            <rect x="574" y="184" width="6" height="6"/><rect x="474" y="190" width="5" height="8"/><rect x="580" y="298" width="8" height="5"/><rect x="470" y="294" width="7" height="6"/>
+          </g></g>
+          <g class="fx extinction" font-size="24"><text x="448" y="150">&#128056;</text><text x="506" y="128">&#128029;</text><text x="560" y="150">&#129415;</text></g>
+          <rect x="462" y="312" width="136" height="62" rx="3" fill="url(#woodG)" stroke="#52648f"/>
+          <text x="530" y="348" text-anchor="middle" fill="#cfd8f2" font-family="Georgia,serif" font-size="22">Earth</text>
+        </g>
+
+        <!-- THE WITNESSES: hidden until they are called -->
+        <g class="character witness" data-who="venus"><g class="bob">
+          <circle cx="320" cy="306" r="40" fill="url(#venusG)"/>
+          <path d="M284 292q34-12 70 0M281 312q40 12 78 0M290 331q28 8 60 0" stroke="#b87730" stroke-width="4" fill="none" opacity=".45"/>
+          <g fill="#4a2608"><circle cx="307" cy="300" r="5"/><circle cx="333" cy="300" r="5"/></g>
+          <path d="M308 319h24" stroke="#4a2608" stroke-width="4" stroke-linecap="round"/>
+        </g></g>
+        <g class="character witness" data-who="mars"><g class="bob">
+          <circle cx="320" cy="306" r="36" fill="url(#marsG)"/>
+          <path d="M298 273q22-9 44 0q-22 10-44 0z" fill="#fff"/><circle cx="341" cy="323" r="6" fill="#7c301a"/><circle cx="296" cy="322" r="4" fill="#7c301a"/>
+          <g fill="#350f05"><circle cx="308" cy="302" r="5"/><circle cx="332" cy="302" r="5"/></g>
+          <path d="M309 322q11-8 22 0M299 291l14 4M341 291l-14 4" stroke="#350f05" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+        </g></g>
+        <g class="character witness" data-who="voyager"><g class="bob">
+          <path d="M320 318L254 336M320 318L400 296M320 318v30" stroke="#aab4c8" stroke-width="4"/>
+          <path d="M272 282q48 58 96 0q-48-16-96 0z" fill="#eef2fa" stroke="#97a3bd" stroke-width="2"/>
+          <path d="M320 292v-26" stroke="#97a3bd" stroke-width="3"/><circle cx="320" cy="264" r="4" fill="#97a3bd"/>
+          <rect x="302" y="311" width="36" height="22" rx="2" fill="#5d6a88"/><circle cx="320" cy="322" r="9" fill="#ffcf4d" stroke="#a87410"/>
+          <circle cx="320" cy="322" r="2" fill="#a87410"/>
+        </g></g>
+
+        <!-- the witness stand, in front of whoever is standing in it -->
+        <path d="M266 336h108l8 46H258z" fill="url(#woodG)" stroke="#52648f"/>
+        <text id="stand-label" x="320" y="366" text-anchor="middle" fill="#cfd8f2" font-family="Georgia,serif" font-size="22">Witness</text>
+      </svg>
+      <p id="bubble" hidden></p>
+      <div id="arena" role="group" hidden></div>
+      </div>
+
+      <div class="meter-labels"><span>Guilty</span><strong>Verdict meter: <span id="meter-value">50</span></strong><span>Acquitted</span></div>
+      <div class="meter" id="meter" role="progressbar" aria-label="Verdict meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><div id="meter-fill"></div></div>
+    </div>
+
+    <section class="dialogue">
+      <h2 id="heading"></h2>
+      <div id="ruling" hidden></div>
+      <div id="speaker" tabindex="-1"></div>
+      <p id="speech"></p>
+      <p id="exhibit"><b id="exhibit-label"></b><span id="exhibit-text"></span></p>
+      <p id="note" aria-live="polite"></p>
+      <div id="choices"></div>
+    </section>
+  </div>
+</main>
+
+<!-- SCREEN 3: THE VERDICT -->
+<main id="verdict" hidden>
+  <h1 id="verdict-title" tabindex="-1"></h1>
+  <p class="score" id="verdict-score"></p>
+  <p class="ruling-text" id="verdict-text"></p>
+  <p id="verdict-style"></p>
+  <h3>The sentence, to be served by every human</h3>
+  <ul id="verdict-sentence"></ul>
+  <div class="files">
+    <details><summary>Court transcript: what you said and did</summary><ul id="log"></ul></details>
+    <details><summary>Sources for every fact</summary><ul id="sources"></ul></details>
+  </div>
+  <button class="primary" id="again">New Trial</button>
+</main>
+
+<script>
+/* ==========================================================
+   PART 3: JAVASCRIPT
+   ========================================================== */
+"use strict";
+
+/* ----------------------------------------------------------
+   3a. THE SCRIPT OF THE TRIAL
+
+   STEPS is a list. The game plays it from top to bottom.
+   Each step has:
+     type     "charge", "witness" or "plea"
+     title    the heading
+     who      who is speaking (matches data-who in the drawing)
+     speech   what they say
+     exhibit  a real fact shown as evidence
+     fx       the injury shown on Earth (charges only)
+     repair   the job of mending that injury (charges only)
+     testimony  four statements, one of them false (Venus and Mars)
+     tune       true if the player must tune in first (Voyager)
+     options  three replies. Each one has:
+         say    what the player says
+         kind   the sort of argument it is (see KINDS below)
+         points how far it moves the verdict meter
+         who    who answers back
+         reply  what they answer
+         fact   the science behind the answer
+         ruling (optional) replaces the normal stamp text
+
+   The main idea: the charges are TRUE, so denying them fails,
+   and so does giving up. Honesty plus evidence of change wins.
+   A promise alone earns 4 points and does not heal Earth.
+   Doing the repair earns 2 more, and does. An acquittal
+   needs at least 3 repairs.
+   ---------------------------------------------------------- */
+const STEPS = [
+  {
+    type: "charge", title: "Count I: Littering in orbit", who: "universe", fx: "debris",
+    speech: "I gave you the emptiest, cleanest neighbourhood in all of existence. You turned it into a junk drawer that moves faster than a bullet.",
+    exhibit: "The European Space Agency estimates there are about 1.5 million pieces of debris between 1 and 10 cm wide orbiting Earth.",
+    repair: { boss: "judge", from: "🔩", to: "✨", task: "Tap the pieces of debris to sweep them up.",
+      order: "A promise is only words, counsel, and there is rubbish floating through my courtroom. Show me.",
+      done: "You missed a spot. No. No, you did not. Well done." },
+    options: [
+      { kind: "evidence", points: 4, say: "The mess is ours. But 205 signatories have promised to stop adding to it by 2030.", who: "judge",
+        reply: "A defendant who owns a broom. This court is listening.",
+        fact: "ESA's Zero Debris Charter had 205 signatories from 33 countries by November 2025. It aims for debris-neutral space activity by 2030." },
+      { kind: "partial", points: 2, say: "It will all fall back down eventually, Your Honour. We simply trust gravity to be our cleaning service.", who: "universe",
+        reply: "Some of it will. I have time to wait for the rest. Do your satellites?",
+        fact: "Low debris does fall and burn up. But above about 1,000 km, debris can keep circling Earth for a thousand years or more." },
+      { kind: "denial", points: -8, say: "Space is enormous! A few tiny bits of metal up there cannot hurt anybody.", who: "universe",
+        reply: "Tiny? Stand in front of one and say that again.",
+        fact: "Debris collides at around 10 km per second. At that speed, a piece just over 1 cm wide can wreck a working satellite." }
+    ]
+  },
+  {
+    type: "charge", title: "Count II: Arson of the atmosphere", who: "universe", fx: "heat",
+    speech: "I wrapped you in exactly the right blanket. Then you dug up 300-million-year-old forests and set them on fire to make it thicker.",
+    exhibit: "In 2025, carbon dioxide in the air averaged 426.8 parts per million. That is 53% above its level before the industrial age.",
+    repair: { boss: "judge", from: "🏭", to: "☀️", task: "Tap the factories to switch them to clean power.",
+      order: "Fine figures. But your client is still smoking in my courtroom. Show me.",
+      done: "I can hear Earth breathing from here. That is a better sound." },
+    options: [
+      { kind: "evidence", points: 4, say: "My client lit it, and is learning to stop. In 2025 renewables out-powered coal.", who: "judge",
+        reply: "Progress noted. The fire is still burning, counsel, but somebody has finally found the water.",
+        fact: "In 2025 renewables made 33.8% of the world's electricity and coal made 33.0%. Fossil CO2 emissions are projected to dip 0.4% in 2026, to a still-huge 38.2 billion tonnes." },
+      { kind: "despair", points: -6, say: "It is already too late to fix this, Your Honour. There is no point in arguing about it.", who: "judge",
+        reply: "I have swallowed stars, counsel. I know what too late looks like. This is not it.",
+        fact: "Climate scientists are clear that every fraction of a degree of warming that is prevented reduces the damage." },
+      { kind: "denial", points: -8, say: "The climate has changed many times before humans existed. My client is innocent, this is just nature.", who: "universe",
+        reply: "I kept the receipts. The carbon has your fingerprints on it.",
+        fact: "Carbon from fossil fuels has a different mix of carbon isotopes. Measuring those isotopes in the air shows where the extra CO2 came from." }
+    ]
+  },
+  {
+    type: "witness", title: "Witness: Venus", who: "venus",
+    testimony: [
+      { say: "I may have had oceans once, like you.", fact: "NASA computer models suggest that Venus may once have had a shallow ocean." },
+      { say: "My greenhouse ran away with me. Now I'm hot enough to melt lead.", fact: "NASA describes the surface of Venus as hot enough to melt lead." },
+      { say: "It takes me longer to spin around once than to go around the Sun.", fact: "Venus takes 243 Earth days to spin once, but only 225 to orbit the Sun." },
+      { say: "Keep burning things, Earth, and you will definitely end up exactly like me.", isFalse: true }
+    ],
+    sustained: "Sustained! That is a nightmare, not a forecast. Explain yourself, counsel.",
+    exhibit: "Venus has a surface at 464 °C, air that is 96.5% carbon dioxide, and a surface pressure of 92 bars, about 90 times Earth's.",
+    options: [
+      { kind: "evidence", points: 3, ruling: "Argument accepted", say: "The warning is fair, but the forecast is exaggerated.", who: "judge",
+        reply: "Agreed. The witness will warn the court without overselling the apocalypse.",
+        fact: "Scientists think human emissions are very unlikely to cause a full Venus-style runaway. But it takes far less warming than that to do enormous harm." },
+      { kind: "partial", points: 0, ruling: "No argument made", say: "No questions, Your Honour. To be honest, this witness terrifies me.", who: "venus",
+        reply: "Good. I am the hottest planet in the solar system, and I am not even the closest to the Sun.",
+        fact: "Mercury is nearer to the Sun, but Venus is hotter. Its thick carbon dioxide atmosphere traps the heat." },
+      { kind: "denial", points: -5, ruling: "Argument rejected", say: "Venus is only that hot because it sits closer to the Sun than we do.", who: "judge",
+        reply: "Wrong. Mercury is closer still, and Mercury is cooler. Do your homework, counsel.",
+        fact: "Venus's bright clouds reflect about three-quarters of the sunlight that hits them. It absorbs less sunlight than Earth does, yet it is far hotter." }
+    ]
+  },
+  {
+    type: "charge", title: "Count III: Mass eviction", who: "universe", fx: "extinction",
+    speech: "I searched everywhere, and you are the only place I know of with frogs. The only place with bees. And you are throwing them out.",
+    exhibit: "About 1 million species are threatened with extinction. Species are dying out at least tens to hundreds of times faster than the average of the last 10 million years.",
+    repair: { boss: "universe", from: "🥀", to: "🌻", task: "Tap the dying flowers to bring the habitat back.",
+      order: "The whales got their home back. Now the bees would like a word.",
+      done: "The frogs have asked me to say thank you. It was mostly ribbit." },
+    options: [
+      { kind: "evidence", points: 4, say: "I call the humpback whales! We left 450. We stopped, and now there are 25,000.", who: "universe",
+        reply: "I remember that song going quiet. I did not expect to hear it again.",
+        fact: "Whaling cut the western South Atlantic humpbacks to about 450. Protected since the 1960s, they had grown back to about 25,000 by 2019, close to their numbers before whaling." },
+      { kind: "partial", points: 2, say: "Extinction is a natural process that is older than my client's crimes, Your Honour. Just ask the dinosaurs.", who: "judge",
+        reply: "The asteroid did not have a choice, counsel. Your client does.",
+        fact: "Extinction is natural, but the current speed is not. The main causes are human: land and sea use, hunting and fishing, climate change, pollution and invasive species." },
+      { kind: "denial", points: -8, say: "Does anybody really need that many kinds of beetle? We would not even notice.", who: "universe",
+        reply: "You would notice at lunch.",
+        fact: "More than 75% of the world's types of food crop rely on animals, mostly insects, to pollinate them." }
+    ]
+  },
+  {
+    type: "witness", title: "Witness: Mars", who: "mars",
+    testimony: [
+      { say: "I had rivers. I had lakes. I was going places.", fact: "Rovers and orbiters have found strong evidence of ancient rivers and lakes on Mars." },
+      { say: "I've got the largest volcano in the solar system, and no visitors.", fact: "Olympus Mons on Mars is the largest volcano in the solar system. No human has visited Mars yet." },
+      { say: "My sunsets are blue. Nobody ever compliments them.", fact: "Fine dust in the Martian air lets blue light through best, so the sky near the setting Sun looks blue." },
+      { say: "Humans could all just move in with me. I'm practically a spare Earth.", isFalse: true }
+    ],
+    sustained: "Sustained! The witness will stop advertising. Explain yourself, counsel.",
+    exhibit: "Mars averages about −59 °C. Its air is 95% carbon dioxide, and the pressure is less than 1% of Earth's.",
+    options: [
+      { kind: "evidence", points: 3, ruling: "Argument accepted", say: "The Sun stripped away most of Mars's air. Earth is the only life raft.", who: "mars",
+        reply: "It is true. I lost my magnetic shield, then I lost my sky. Earth, please look after yours.",
+        fact: "Mars has no global magnetic field today. NASA's MAVEN mission found that most of its ancient atmosphere was lost to space." },
+      { kind: "partial", points: 0, ruling: "Question allowed", say: "Is the witness perhaps a little bit bitter about being ignored?", who: "mars",
+        reply: "I am not bitter. I am oxidised.",
+        fact: "Mars is red because the iron in its dust and rocks has rusted. Rovers have found strong evidence of its ancient rivers and lakes." },
+      { kind: "despair", points: -5, ruling: "Argument rejected", say: "Actually, if the worst happens and we ruin Earth, we can all simply pack up and move to Mars.", who: "judge",
+        reply: "The defence's plan is to abandon the only planet with lunch. Rejected.",
+        fact: "Even a badly damaged Earth would be far easier to live on than Mars, where the air is 95% carbon dioxide and far too thin to breathe." }
+    ]
+  },
+  {
+    type: "charge", title: "Count IV: Fighting in the only house you have", who: "universe", fx: "war",
+    speech: "From where I stand you have no borders. I have looked. You are one small blue dot, and it is punching itself.",
+    exhibit: "In 2025 the world spent about $2.9 trillion on its militaries. That is about 21 times what governments spent on space ($137 billion, some of it military too).",
+    repair: { boss: "judge", from: "💥", to: "🤝", task: "Tap the fights to make peace.",
+      order: "Do not tell me they can share, counsel. Make them.",
+      done: "Listen to that. Nothing. I had forgotten your planet could be quiet." },
+    options: [
+      { kind: "evidence", points: 4, say: "We also build together. Fifteen countries share one home in orbit, crewed every day since the year 2000.", who: "judge",
+        reply: "Former rivals, sharing a bathroom at 28,000 km per hour. The court is impressed.",
+        fact: "The International Space Station is run by five space agencies from 15 countries. People have lived there without a break since November 2000." },
+      { kind: "partial", points: 2, say: "We are learning. The world has far fewer nuclear weapons today than it did in 1986.", who: "universe",
+        reply: "Fewer, yes. But I notice you have stopped hurrying.",
+        fact: "The total fell from about 70,300 in 1986 to about 12,187 at the start of 2026. But the number held ready for military use is rising again." },
+      { kind: "denial", points: -8, say: "Any planet with people on it would have wars sooner or later. You cannot blame us for being perfectly normal.", who: "universe",
+        reply: "Normal? You are the only inhabited world I know of. There is nobody to be normal compared to.",
+        fact: "No life has yet been confirmed anywhere beyond Earth, so we have nothing else to compare ourselves with." }
+    ]
+  },
+  {
+    type: "charge", title: "Count V: Contempt of cosmos", who: "universe", fx: "glow",
+    speech: "This one is personal. I sent you starlight that crossed space for thousands of years just to reach your eyes. And you drowned it out with a car park.",
+    exhibit: "Light pollution hides the Milky Way from more than one third of humanity. Look around the courtroom: your stars have just gone out.",
+    repair: { boss: "universe", from: "💡", to: "⭐", task: "Tap the lights to switch them off, and watch the sky.",
+      order: "Then prove it. The switches are right in front of you.",
+      done: "Oh. Hello again. I have missed you all so much." },
+    options: [
+      { kind: "evidence", points: 4, say: "Guilty, and fixable! 259 places already protect their dark skies. Ask us for more.", who: "universe",
+        reply: "Two hundred and fifty-nine small windows. It is a start.",
+        fact: "DarkSky International listed 259 certified Dark Sky Places in 25 countries at the end of 2025. Unlike most pollution, light pollution stops the moment you switch it off." },
+      { kind: "partial", points: 2, say: "We have not ignored space! In 2022 we crashed a probe into an asteroid on purpose, and we moved it.", who: "universe",
+        reply: "A few of you look up with billion-dollar machines. I was hoping everyone would.",
+        fact: "NASA's DART mission shortened the orbit of the asteroid Dimorphos by 32 minutes. It was the first time humans changed a celestial object's motion." },
+      { kind: "denial", points: -8, say: "Nobody needs to look at stars any more. We have very good pictures of them.", who: "universe",
+        reply: "I am thirteen point eight billion years old, and I have never been so insulted.",
+        fact: "Star counts by volunteers suggest the night sky got about 9.6% brighter every year from 2011 to 2022. At that rate it doubles in less than eight years." }
+    ]
+  },
+  {
+    type: "witness", title: "Surprise witness: Voyager 1", who: "voyager", tune: true,
+    speech: "Sorry I'm late, Your Honour. I sent this testimony about a day ago, at the speed of light. I'm for the defence. Ask me something.",
+    exhibit: "Launched in 1977. On 18 November 2026, Voyager 1 became the first spacecraft to reach one light-day from Earth, about 26 billion km away.",
+    options: [
+      { kind: "evidence", points: 5, ruling: "Testimony admitted", say: "Voyager, when Earth sent you away, what did it give you to carry?", who: "voyager",
+        reply: "A golden record. Music, hellos in 55 languages, and a whale's song. They were still hunting whales, and they packed the song anyway. I think they were hoping to be better.",
+        fact: "The Golden Record holds greetings in 55 languages and humpback whale songs. The worldwide pause on commercial whaling came later, in the 1980s." },
+      { kind: "partial", points: 2, ruling: "Testimony admitted", say: "Voyager, you have travelled farther than anyone. Did you find another Earth?", who: "voyager",
+        reply: "No. But I have barely left the porch. The next star is a very long walk.",
+        fact: "In about 40,000 years, Voyager 1 will drift within about 1.7 light-years of another star. No spacecraft has ever visited one." },
+      { kind: "partial", points: 0, ruling: "Testimony admitted", say: "Voyager, could you come home and tell the jury this in person?", who: "voyager",
+        reply: "I can't turn around. Nobody is coming to get me. Out here you look after what you've got, for as long as it lasts.",
+        fact: "Voyager 1 loses about 4 watts of power every year. By April 2026 only two of its science instruments were still switched on." }
+    ]
+  },
+  {
+    type: "plea", title: "The final plea", who: "judge",
+    speech: "I have heard enough. Nothing escapes my court, and neither will your client. Before I rule, counsel: how does Earth plead?",
+    exhibit: "I am four million times the mass of your Sun. I have all the time in the Universe. Choose carefully.",
+    options: [
+      { kind: "evidence", points: 6, ruling: "Plea accepted", say: "Guilty, Your Honour. And here is our plan to put it right.", who: "judge",
+        reply: "In all my years on this bench, no defendant has ever handed me a plan. Jury, look closely at this one.",
+        fact: "Earth has done this before. The world agreed to ban the chemicals destroying the ozone layer, phased out nearly 99% of them, and the layer is now on course to recover." },
+      { kind: "partial", points: 0, ruling: "Technically correct", say: "The Universe started it!", who: "judge",
+        reply: "The court notes that this is technically correct.",
+        fact: "The Big Bang happened about 13.8 billion years ago. Earth formed about 4.5 billion years ago, so it has an alibi for the first nine billion." },
+      { kind: "denial", points: -8, ruling: "Plea rejected", say: "Not guilty, on all counts. My client has done nothing wrong.", who: "judge",
+        reply: "Counsel, I bend light for a living. Even I cannot bend the truth that far.",
+        fact: "Each of the five charges in this trial was based on published, real-world data." }
+    ]
+  }
+];
+
+/* The names shown above each speech. */
+const NAMES = {
+  judge: "Chief Justice Sagittarius A*, black hole",
+  universe: "The Universe, for the prosecution",
+  venus: "Venus, witness for the prosecution",
+  mars: "Mars, witness for the prosecution",
+  voyager: "Voyager 1, witness for the defence",
+  clerk: "The courtroom radio"
+};
+
+/* The short label on the witness stand. */
+const STAND = { venus: "Venus", mars: "Mars", voyager: "Voyager 1" };
+
+/* What the characters say if you poke them. Just for fun: no points. */
+const POKES = {
+  judge: ["Do not touch the judge. Things that touch the judge are not given back.", "That tickled. Nobody saw that.", "Once more, and I hold you in contempt. And in orbit."],
+  universe: ["Excuse me, that is my good galaxy.", "Careful. I contain everything, including your fingerprints.", "I am not angry. I am expanding."],
+  earth: ["Ow! That was an ocean.", "Are we winning? Be honest.", "I have never been in trouble with everything before."],
+  venus: ["Poke me again and lose the finger.", "I am not dramatic. I am pressurised."],
+  mars: ["That is the most attention I have had all year.", "Please do that again."],
+  voyager: ["I'll feel that in about a day.", "Tell everyone I said hello. Slowly."],
+  jury: ["The jury asks you to stop poking the jury.", "Juror 7 was asleep. Now juror 7 is angry.", "No, you cannot see our notes."]
+};
+
+/* The kinds of argument: the stamp each one gets,
+   and what the judge says if it was your favourite. */
+const KINDS = {
+  evidence: { stamp: "Admitted into evidence", style: "You argued mostly with honesty and evidence. It is the one defence the Universe had no answer to." },
+  partial:  { stamp: "Noted, with doubts",     style: "You argued mostly in half-truths. They were not lies, but they were not enough to carry a case either." },
+  denial:   { stamp: "Struck from the record", style: "You argued mostly by denial. The evidence did not care." },
+  despair:  { stamp: "Struck from the record", style: "You argued mostly from despair. Giving up is also a way of avoiding the work." }
+};
+
+/* The endings, from best to worst. The game uses the first
+   one whose "min" the final score reaches. The best ending also
+   needs at least 3 repairs: words alone cannot win this case. */
+const ENDINGS = [
+  { min: 80, repairs: 3, title: "Earth is acquitted", look: "good",
+    text: "Earth did these things. Earth also admitted them, and has started to repair them. This court does not punish a world for being broken. It asks whether that world is mending. Case dismissed. Do not make me regret it.",
+    sentence: ["Keep going: the repairs that won this case only count if they continue.", "Teach someone else one fact you learned in this courtroom.", "Go outside tonight and look up. You have been forgiven, so say hello."] },
+  { min: 50, title: "Earth gets probation", look: "mid",
+    text: "The court has seen enough good to hope and enough harm to worry. Earth is released, under the supervision of eight billion probation officers. They know who they are. One of them is reading this.",
+    sentence: ["Waste less: what you throw away always lands somewhere on the same planet.", "Walk, share or ride when you can, and ask leaders for cleaner energy.", "Switch off one light you do not need, and give one star back."] },
+  { min: 25, title: "Earth is guilty", look: "bad",
+    text: "Guilty. But I will not destroy the only known place where someone could have been defended at all. I sentence Earth to community service. The community is everything alive.",
+    sentence: ["Repair what you can reach: a park, a beach, a habitat near you.", "Plant something for the bees.", "Stop denying the evidence. Nobody can fix a problem they say is not there."] },
+  { min: 0, title: "Guilty on all counts", look: "bad",
+    text: "Guilty. I could pull Earth past my event horizon and call it justice. But I have seen what happens to worlds out here, and there is no spare. So here is the harshest sentence I know: you have to stay, and you have to fix it.",
+    sentence: ["Tell the truth about the damage. That is where every repair begins.", "Choose one habit to change this week, and keep it.", "Ask for a new trial. Unlike the species you lose, you can have another chance."] }
+];
+
+/* The sources for the trial, in the order they are needed. Each
+   label says which fact the page supports. The links only open if the
+   player clicks one, so the game itself still works offline. */
+const SOURCES = [
+  ["Age of the Universe, 13.8 billion years: NASA", "https://science.nasa.gov/universe/overview/"],
+  ["Age of Earth, 4.5 billion years: NASA", "https://science.nasa.gov/earth/facts/"],
+  ["The judge's mass, four million Suns: European Southern Observatory", "https://www.eso.org/public/news/eso2208-eht-mw/"],
+  ["1.5 million pieces of debris: ESA Space Environment Statistics", "https://sdup.esoc.esa.int/discosweb/statistics/"],
+  ["Damage from debris over 1 cm: ESA Space Environment Report", "https://www.esa.int/Space_Safety/Space_Debris/ESA_Space_Environment_Report_2025"],
+  ["Debris speed, and how long it stays up: NASA Orbital Debris Program Office", "https://orbitaldebris.jsc.nasa.gov/faq/"],
+  ["Zero Debris Charter, 205 signatories: ESA (PDF)", "https://blogs.esa.int/spacesafety-community/files/2025/12/Zero_Debris_Welcome_Slides-1.pdf"],
+  ["Carbon dioxide at 426.8 ppm in 2025: World Meteorological Organization", "https://wmo.int/news/media-centre/greenhouse-gas-levels-once-again-reach-record-high"],
+  ["Age of coal forests, about 300 million years: UC Museum of Paleontology", "https://ucmp.berkeley.edu/carboniferous/carboniferous.php"],
+  ["How we know the extra carbon is from fossil fuels: NOAA Climate.gov", "https://www.climate.gov/news-features/climate-qa/how-do-we-know-build-carbon-dioxide-atmosphere-caused-humans"],
+  ["Renewables passing coal: Ember Global Electricity Review 2026", "https://ember-energy.org/latest-insights/global-electricity-review-2026/"],
+  ["Emissions in 2026: Global Carbon Budget", "https://globalcarbonbudget.org/fossil-co2-emissions-decrease-in-2026/"],
+  ["Why every bit of warming matters: WMO, on the IPCC report", "https://wmo.int/news/media-centre/urgent-climate-action-can-secure-liveable-future-all"],
+  ["Venus's heat, air, pressure and reflected sunlight: NASA Venus Fact Sheet", "https://nssdc.gsfc.nasa.gov/planetary/factsheet/venusfact.html"],
+  ["Venus's slow spin, and heat that melts lead: NASA", "https://science.nasa.gov/venus/venus-facts/"],
+  ["Venus may have had an ocean: NASA", "https://www.nasa.gov/general/nasa-climate-modeling-suggests-venus-may-have-been-habitable/"],
+  ["Mercury is closer to the Sun but cooler than Venus: NASA", "https://science.nasa.gov/mercury/facts/"],
+  ["Runaway greenhouse unlikely on Earth: Goldblatt and Watson (2012)", "https://arxiv.org/abs/1201.1593"],
+  ["Extinction rate, its causes, and crops that need pollinators: United Nations, on the IPBES report", "https://www.un.org/sustainabledevelopment/blog/2019/05/nature-decline-unprecedented-report/"],
+  ["Humpback recovery: University of Washington, on Zerbini et al. (2019)", "https://www.washington.edu/news/2019/10/21/humpback-whale-population-on-the-rise-after-near-miss-with-extinction/"],
+  ["Mars's cold, thin air: NASA Mars Fact Sheet", "https://nssdc.gsfc.nasa.gov/planetary/factsheet/marsfact.html"],
+  ["Mars's rust, rivers, largest volcano and missing magnetic field: NASA", "https://science.nasa.gov/mars/facts/"],
+  ["Mars's blue sunsets: NASA", "https://science.nasa.gov/resource/sunset-sequence-in-mars-gale-crater/"],
+  ["Mars's lost atmosphere: NASA MAVEN", "https://www.nasa.gov/press-release/nasas-maven-reveals-most-of-mars-atmosphere-was-lost-to-space"],
+  ["Military spending of $2,887 billion in 2025: SIPRI", "https://www.sipri.org/media/press-release/2026/global-military-spending-rise-continues-european-asian-expenditures-surge"],
+  ["Government space spending of $137 billion in 2025: Novaspace", "https://nova.space/?p=25616"],
+  ["Nuclear weapons: Federation of American Scientists", "https://fas.org/initiative/status-world-nuclear-forces/"],
+  ["Space station crew and speed: NASA", "https://www.nasa.gov/international-space-station/space-station-facts-and-figures/"],
+  ["No life found beyond Earth so far: NASA", "https://science.nasa.gov/exoplanets/search-for-life/"],
+  ["Milky Way hidden from a third of humanity: Falchi et al. (2016)", "https://pmc.ncbi.nlm.nih.gov/articles/PMC4928945/"],
+  ["Sky brightening 9.6% a year: ScienceDaily, on Kyba et al. (2023)", "https://sciencedaily.com/releases/2023/01/230119141539.htm"],
+  ["259 Dark Sky Places: DarkSky International (PDF)", "https://darksky.org/app/uploads/2026/09/2025-Impact-Report-1.pdf"],
+  ["Moving an asteroid: NASA DART", "https://www.nasa.gov/news-release/nasa-confirms-dart-mission-impact-changed-asteroids-motion-in-space"],
+  ["Voyager 1 at one light-day: NASA", "https://www.nasa.gov/news-release/nasas-voyager-1-makes-history-reaching-one-light-day-from-earth/"],
+  ["Voyager 1's 8.4 GHz radio channel: NASA", "https://science.nasa.gov/mission/voyager/spacecraft/"],
+  ["Voyager 1's power and instruments: NASA", "https://science.nasa.gov/blogs/voyager/2026/04/17/nasa-shuts-off-instrument-on-voyager-1-to-keep-spacecraft-operating/"],
+  ["Voyager 1's next star, in 40,000 years: NASA", "https://www.nasa.gov/image-article/reaching-stars"],
+  ["Golden Record, 55 languages: NASA", "https://science.nasa.gov/mission/voyager/golden-record-contents/"],
+  ["Golden Record, humpback songs: National Geographic", "https://www.nationalgeographic.com/science/article/NASA-golden-records"],
+  ["Commercial whaling pause in the 1980s: NOAA Fisheries", "https://www.fisheries.noaa.gov/national/international-affairs/international-whaling-commission"],
+  ["Ozone recovery: World Meteorological Organization", "https://wmo.int/media/news/ozone-layer-recovery-track-helping-avoid-global-warming-05degc"]
+];
+
+/* ----------------------------------------------------------
+   3b. GAME STATE: everything the game needs to remember
+   ---------------------------------------------------------- */
+let step = 0;        // which item of STEPS we are on
+let score = 50;      // the verdict meter, 0 to 100
+let log = [];        // everything the player did that scored
+let soundOn = true;
+
+/* ----------------------------------------------------------
+   3c. SMALL HELPERS
+   ---------------------------------------------------------- */
+
+// Find an element by its id.
+const el = id => document.getElementById(id);
+
+// Show one screen and hide the other two.
+function showScreen(name) {
+  for (const id of ["intro", "trial", "verdict"]) el(id).hidden = (id !== name);
+  window.scrollTo(0, 0);
+}
+
+// Put a list in a random order (the Fisher-Yates shuffle), so the
+// best reply is not always in the same place.
+function shuffle(list) {
+  const copy = [...list];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+// Is this many points good, neutral or bad? Used to pick colours.
+const direction = points => points > 2 ? "up" : points >= 0 ? "flat" : "down";
+
+// Write points with a sign: 6 becomes "+6", -8 becomes "−8".
+const signed = points => points > 0 ? "+" + points : points < 0 ? "−" + (-points) : "0";
+
+// Play a short note that slides from one pitch to another. The browser
+// makes the sound itself, so no sound files are needed.
+let audio = null;
+function note(from, to, seconds) {
+  if (!soundOn) return;
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const tone = audio.createOscillator(), volume = audio.createGain(), t = audio.currentTime;
+    tone.frequency.setValueAtTime(from, t);
+    tone.frequency.exponentialRampToValueAtTime(to, t + seconds * 0.75);
+    volume.gain.setValueAtTime(0.35, t);
+    volume.gain.exponentialRampToValueAtTime(0.001, t + seconds);
+    tone.connect(volume).connect(audio.destination);
+    tone.start(t); tone.stop(t + seconds);
+  } catch (error) { /* no sound available: the game carries on silently */ }
+}
+const gavel = () => note(190, 50, 0.2);      // a low knock
+const chime = () => note(420, 900, 0.15);    // a happy blip
+
+// Make a button.
+function makeButton(text, className, action) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = text;
+  button.className = className;
+  button.onclick = action;
+  return button;
+}
+
+/* ----------------------------------------------------------
+   3d. UPDATING THE COURTROOM DRAWING
+   ---------------------------------------------------------- */
+
+// Light up whoever is talking, and bring a witness to the stand.
+function setSpeaker(who, witness) {
+  document.querySelectorAll(".character").forEach(c => {
+    c.classList.toggle("speaking", c.dataset.who === who);
+    if (c.classList.contains("witness")) c.classList.toggle("called", c.dataset.who === witness);
+  });
+  el("stand-label").textContent = STAND[witness] || "Witness";
+  el("speaker").textContent = NAMES[who];
+}
+
+// Someone speaks. A witness stays on the stand for their whole part.
+function say(who, words) {
+  setSpeaker(who, STEPS[step].type === "witness" ? STEPS[step].who : null);
+  el("speech").textContent = words;
+}
+
+// Fill in the fact box, or hide it if there is no text.
+function showExhibit(label, text) {
+  el("exhibit").hidden = !text;
+  el("exhibit-label").textContent = label;
+  el("exhibit-text").textContent = text;
+}
+
+// The exhibit for the current part, such as "Exhibit C".
+function showStepExhibit() {
+  const s = STEPS[step];
+  showExhibit(s.type === "plea" ? "A word from the bench" : "Exhibit " + "ABCDEFGH"[step], s.exhibit);
+}
+
+// Thump a rubber stamp onto the page, such as "Objection overruled (−2)".
+function stamp(text, points, look = direction(points)) {
+  el("ruling").hidden = false;
+  el("ruling").className = look;
+  el("ruling").textContent = text + " (" + signed(points) + ")";
+}
+
+// Show a hint, and replace the buttons below it.
+function setChoices(hint, ...buttons) {
+  document.querySelectorAll(".ghost").forEach(ghost => ghost.remove());   // in case a card was mid-drag
+  el("stage-wrap").className = "";
+  el("note").hidden = !hint;
+  el("note").textContent = hint;
+  el("choices").replaceChildren(...buttons);
+}
+
+// Move the meter, but never below 0 or above 100, and write it in the transcript.
+function addPoints(points, text, kind) {
+  score = Math.max(0, Math.min(100, score + points));
+  log.push({ title: STEPS[step].title, text, kind, points });
+  drawScore();
+}
+
+// Redraw everything that depends on the score:
+// the meter, the jury, and the look on Earth's face.
+function drawScore() {
+  el("meter-value").textContent = score;
+  el("meter").setAttribute("aria-valuenow", score);
+  el("meter-fill").style.transform = "scaleX(" + score / 100 + ")";
+  el("meter-fill").style.background =
+    score >= 80 ? "var(--teal)" : score >= 50 ? "var(--amber)" : "var(--coral)";
+
+  // 12 jurors. The higher the score, the more of them shine for Earth.
+  const convinced = Math.round(score / 100 * 12);
+  document.querySelectorAll(".juror").forEach((star, i) => star.classList.toggle("for-earth", i < convinced));
+
+  // Earth's face is two lines, brows and mouth, redrawn for its mood.
+  const faces = {
+    happy:   ["M503 226q9-7 18 0M539 226q9-7 18 0", "M510 262q20 20 40 0"],
+    worried: ["M503 229l17-6M557 229l-17-6",        "M514 268q8-6 16 0t16 0"],
+    crying:  ["M502 232l18-10M558 232l-18-10",      "M512 276q18-20 36 0"]
+  };
+  const mood = score >= 65 ? "happy" : score >= 40 ? "worried" : "crying";
+  el("earth-brows").setAttribute("d", faces[mood][0]);
+  el("earth-mouth").setAttribute("d", faces[mood][1]);
+  el("earth-tear").toggleAttribute("hidden", mood !== "crying");
+}
+
+/* ----------------------------------------------------------
+   3e. THE GAME LOOP
+
+   newTrial -> showStep -> showReplies -> choose -> nextStep ... -> showVerdict
+
+   Three kinds of part have an extra hands-on stage:
+     Venus and Mars:  showLine and object  (catch the false statement)
+     Voyager 1:       showTuner            (tune the radio dish)
+     the charges:     showRepair           (mend the damage yourself)
+   ---------------------------------------------------------- */
+
+// Reset everything and begin.
+function newTrial() {
+  step = 0; score = 50; log = [];
+  document.body.className = "";          // heal all of Earth's injuries
+  showScreen("trial");
+  drawScore();
+  showStep();
+}
+
+// Start the current part of the trial.
+function showStep() {
+  const s = STEPS[step];
+  gavel();
+  if (s.fx) {                                              // injure Earth
+    document.body.classList.add("fx-" + s.fx);
+    document.body.style.setProperty("--" + s.fx, 1);
+  }
+  el("progress").textContent = "Part " + (step + 1) + " of " + STEPS.length;
+  el("heading").textContent = s.title;
+  el("ruling").hidden = true;
+  el("arena").hidden = true;
+  el("bubble").hidden = true;
+  showExhibit("", "");
+
+  if (s.testimony)  showLine(shuffle(s.testimony), 0, true);
+  else if (s.tune)  showTuner();
+  else              showReplies(s.who, s.speech);
+}
+
+// Show the three replies as cards, in random order.
+function showReplies(who, words) {
+  say(who, words);
+  showStepExhibit();
+  const cards = shuffle(STEPS[step].options).map((option, i) => {
+    const card = document.createElement("div"), grip = document.createElement("span");
+    card.className = "card";
+    grip.className = "grip";
+    grip.textContent = (i + 1) + " ⠿";
+    grip.setAttribute("aria-hidden", "true");
+    card.append(grip, makeButton(option.say, "", () => choose(option)));
+    makeDraggable(card, grip, () => choose(option));
+    return card;
+  });
+  setChoices("Drag a card by its dots up to the judge, or just tap it.", ...cards);
+  afterChange();
+}
+
+// The player picked a reply: score it and show the answer.
+function choose(option) {
+  const s = STEPS[step];
+  addPoints(option.points, "You said: “" + option.say + "”", option.kind);
+  gavel();
+  stamp(option.ruling || KINDS[option.kind].stamp, option.points);
+  say(option.who, option.reply);
+  showExhibit("The science", option.fact);
+
+  // Good evidence on a charge earns the chance to repair the damage.
+  if (s.repair && option.kind === "evidence") setChoices("", makeButton("Now prove it", "primary", showRepair));
+  else showContinue();
+  afterChange();
+}
+
+function showContinue() {
+  const last = step === STEPS.length - 1;
+  setChoices("", makeButton(last ? "Hear the verdict" : "Continue", "primary", nextStep));
+}
+
+// Move to the next part, or to the verdict if there are none left.
+function nextStep() {
+  step++;
+  if (step < STEPS.length) showStep(); else showVerdict();
+}
+
+// After the text changes, go back to the top and move keyboard focus to
+// the speaker's name, so that screen readers continue from there.
+function afterChange() {
+  window.scrollTo(0, 0);
+  el("speaker").focus({ preventScroll: true });
+}
+
+/* ---- HANDS-ON 1: OBJECTION! ----
+   The witness makes four statements in random order. One is false.
+   The player has one objection, and there is no time limit. */
+function showLine(lines, i, canObject) {
+  // All four heard without catching the false one.
+  if (i === lines.length) {
+    showReplies("judge", "One of those statements was not true, counsel, and nobody stopped it. What do you say to this witness?");
+    return;
+  }
+  say(STEPS[step].who, lines[i].say);
+  const listen = makeButton("Keep listening", "plain", () => showLine(lines, i + 1, canObject));
+  const hint = "Statement " + (i + 1) + " of " + lines.length + ". ";
+  if (canObject) setChoices(hint + "One of them is false, and you have one objection.",
+    makeButton("OBJECTION!", "objection", () => object(lines, i)), listen);
+  else setChoices(hint + "You have used your objection.", listen);
+  afterChange();
+}
+
+function object(lines, i) {
+  const line = lines[i];
+  note(120, 40, 0.35);
+  shake();
+  if (line.isFalse) {
+    addPoints(2, "You objected to a false statement: “" + line.say + "”");
+    stamp("Objection sustained", 2, "up");
+    showReplies("judge", STEPS[step].sustained);
+  } else {
+    addPoints(-2, "You objected to a true statement: “" + line.say + "”");
+    stamp("Objection overruled", -2);
+    say("judge", "Overruled. That one is true, counsel.");
+    showExhibit("The science", line.fact);
+    setChoices("", makeButton("Continue", "primary", () => {
+      el("ruling").hidden = true;
+      showExhibit("", "");
+      showLine(lines, i + 1, false);
+    }));
+    afterChange();
+  }
+}
+
+// Shake the courtroom, unless the device asks for less movement.
+function shake() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  el("stage").animate([{ transform: "translateX(-9px)" }, { transform: "translateX(9px)" }, { transform: "none" }],
+    { duration: 90, iterations: 4 });
+}
+
+/* ---- HANDS-ON 2: TUNE IN TO VOYAGER ----
+   Voyager 1 really does send its data at about 8.4 GHz. The further the
+   slider is from that, the more letters are hidden by static. */
+const STATION = 8.4;
+function showTuner() {
+  const s = STEPS[step], dial = document.createElement("input"), readout = document.createElement("output");
+  Object.assign(dial, { type: "range", min: 8, max: 9, step: 0.01, value: 9 });
+  dial.setAttribute("aria-label", "Radio frequency in gigahertz");
+
+  // How clear is the signal? 1 on the station, 0 if it is 0.3 GHz or more away.
+  const clarity = () => {
+    const distance = Math.abs(dial.value - STATION);
+    return distance < 0.025 ? 1 : Math.max(0, 1 - distance / 0.3);
+  };
+  const draw = () => {
+    el("speech").textContent = [...s.speech].map((letter, i) =>
+      letter === " " || (i * 37 % 100) / 100 < clarity() ? letter : "░▒·~"[i % 4]).join("");
+    readout.textContent = Number(dial.value).toFixed(2) + " GHz, signal " + Math.round(clarity() * 100) + "%";
+    dial.setAttribute("aria-valuetext", readout.textContent);
+  };
+  dial.oninput = draw;                   // while the slider moves
+  dial.onchange = () => {                // when the player lets go
+    if (clarity() < 1) return;
+    chime();
+    showReplies(s.who, s.speech);
+  };
+
+  say("clerk", "");
+  draw();
+  setChoices("A very faint voice is calling from deep space. Slide the dial until you can read every word, then let go.", dial, readout);
+  afterChange();
+}
+
+/* ---- HANDS-ON 3: THE REPAIR ----
+   Six targets drift through the courtroom. Each tap mends one, and
+   Earth's injury fades by a sixth. Skipping it leaves Earth injured. */
+function showRepair() {
+  const s = STEPS[step], total = 6;
+  let left = total;
+  say(s.repair.boss, s.repair.order);
+  el("ruling").hidden = true;
+  showExhibit("", "");
+  setChoices(s.repair.task, makeButton("Leave it as a promise", "plain", nextStep));
+
+  // Lay the targets out in 3 columns and 2 rows, each nudged a little at random.
+  const nudge = () => (Math.random() - 0.5) * 12;
+  el("arena").replaceChildren(...Array.from({ length: total }, (_, i) => {
+    const target = makeButton(s.repair.from, "", () => {
+      if (target.className === "fixed") return;            // already mended
+      target.className = "fixed";
+      target.textContent = s.repair.to;
+      target.setAttribute("aria-label", "Target " + (i + 1) + ", mended");
+      left--;
+      chime();
+      document.body.style.setProperty("--" + s.fx, left / total);     // the injury fades
+      el("note").textContent = s.repair.task + " " + left + " to go.";
+      if (left === 0) finishRepair();
+    });
+    target.setAttribute("aria-label", "Target " + (i + 1));
+    target.style.left = (i % 3 + 0.5) * 100 / 3 + nudge() + "%";
+    target.style.top = (Math.floor(i / 3) + 0.5) * 100 / 2 + nudge() + "%";
+    return target;
+  }));
+  el("arena").setAttribute("aria-label", s.repair.task);
+  el("arena").hidden = false;
+  window.scrollTo(0, 0);
+  el("arena").firstChild.focus({ preventScroll: true });
+}
+
+function finishRepair() {
+  const s = STEPS[step];
+  document.body.classList.remove("fx-" + s.fx);
+  addPoints(2, "You did the repair yourself.", "repair");
+  stamp("Repaired", 2, "up");
+  say("universe", s.repair.done);
+  showContinue();
+  afterChange();
+}
+
+/* ---- DRAGGING A CARD ----
+   Pressing the grip and moving makes a copy of the card (the "ghost") that
+   follows the finger. Letting go over the courtroom hands it to the judge. */
+function makeDraggable(card, grip, onDrop) {
+  let ghost = null, start = null;
+
+  const overCourt = event => {
+    const box = el("stage-wrap").getBoundingClientRect();
+    return event.clientX > box.left && event.clientX < box.right && event.clientY > box.top && event.clientY < box.bottom;
+  };
+  const stop = () => {
+    if (ghost) ghost.remove();
+    ghost = start = null;
+    el("stage-wrap").className = "";
+  };
+
+  grip.onpointerdown = event => {
+    start = { x: event.clientX, y: event.clientY };
+    grip.setPointerCapture(event.pointerId);       // keep following, even outside the grip
+  };
+  grip.onpointermove = event => {
+    if (!start) return;
+    if (!ghost) {
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 8) return;   // not a drag yet
+      ghost = card.cloneNode(true);
+      ghost.className = "card ghost";
+      ghost.setAttribute("aria-hidden", "true");
+      document.body.append(ghost);
+      window.scrollTo(0, 0);                       // on a phone, bring the courtroom into view
+    }
+    ghost.style.left = event.clientX + "px";
+    ghost.style.top = event.clientY + "px";
+    el("stage-wrap").className = overCourt(event) ? "drop-here hover" : "drop-here";
+  };
+  grip.onpointerup = event => {
+    const dropped = ghost && overCourt(event);
+    stop();
+    if (dropped) onDrop();
+  };
+  grip.onpointercancel = stop;
+  grip.ontouchstart = event => event.preventDefault();   // a quick throw is a drag, not a page scroll
+}
+
+/* ---- POKING THE CHARACTERS ---- */
+let pokeCount = 0, bubbleTimer = null;
+function poke(who) {
+  const lines = POKES[who];
+  el("bubble").textContent = lines[pokeCount++ % lines.length];
+  el("bubble").hidden = false;
+  chime();
+  clearTimeout(bubbleTimer);
+  bubbleTimer = setTimeout(() => { el("bubble").hidden = true; }, 2600);
+}
+
+/* ---- THE VERDICT ---- */
+// Choose the ending that matches the score and fill in the last screen.
+function showVerdict() {
+  // Count each kind of argument, then find the one used most.
+  const count = kind => log.filter(entry => entry.kind === kind).length;
+  const ending = ENDINGS.find(e => score >= e.min && count("repair") >= (e.repairs || 0));
+  const onlyWords = score >= 80 && ending.min < 80;
+  const favourite = Object.keys(KINDS).reduce((best, kind) => count(kind) > count(best) ? kind : best);
+
+  document.body.className = "";          // bring the stars back for the ending
+  showScreen("verdict");
+  gavel();
+  el("verdict-title").textContent = ending.title;
+  el("verdict-title").className = ending.look;
+  el("verdict-score").textContent = "Final verdict meter: " + score + " out of 100. Repairs you finished: " + count("repair") + " of 5.";
+  el("verdict-text").textContent = ending.text;
+  el("verdict-style").textContent = onlyWords
+    ? "Your words were good enough to acquit Earth. But you skipped the repairs, and no planet was ever mended by a speech."
+    : KINDS[favourite].style;
+  el("verdict-sentence").replaceChildren(...ending.sentence.map(text => {
+    const li = document.createElement("li");
+    li.textContent = text;
+    return li;
+  }));
+  el("log").replaceChildren(...log.map(entry => {
+    const li = document.createElement("li"), points = document.createElement("strong");
+    points.className = direction(entry.points);
+    points.textContent = " (" + signed(entry.points) + ")";
+    li.append(entry.title + ". " + entry.text, points);
+    return li;
+  }));
+  el("verdict-title").focus({ preventScroll: true });
+}
+
+/* ----------------------------------------------------------
+   3f. SET-UP: runs once, when the page opens
+   ---------------------------------------------------------- */
+
+// Background stars: one tiny dot with 160 shadows at random places.
+el("stars").style.boxShadow = Array.from({ length: 160 }, () => {
+  const x = (Math.random() * 100).toFixed(1), y = (Math.random() * 100).toFixed(1);
+  const size = Math.random() < 0.15 ? 1 : 0;
+  const alpha = (0.3 + Math.random() * 0.7).toFixed(2);
+  return x + "vw " + y + "vh 0 " + size + "px rgba(225,232,255," + alpha + ")";
+}).join(",");
+
+// The jury: 12 five-pointed stars in a gentle arc. A star is 10 points
+// around a circle, switching between a long and a short radius.
+for (let n = 0; n < 12; n++) {
+  const cx = 100 + n * 40, cy = 44 - Math.sin(n / 11 * Math.PI) * 22;
+  let points = "";
+  for (let k = 0; k < 10; k++) {
+    const radius = k % 2 === 0 ? 13 : 5.5, angle = k * Math.PI / 5 - Math.PI / 2;
+    points += (cx + radius * Math.cos(angle)).toFixed(1) + "," + (cy + radius * Math.sin(angle)).toFixed(1) + " ";
+  }
+  const star = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+  star.setAttribute("points", points);
+  star.setAttribute("class", "juror");
+  el("jury").append(star);
+}
+
+// The list of sources on the verdict screen.
+for (const [label, url] of SOURCES) {
+  const li = document.createElement("li"), link = document.createElement("a");
+  link.href = url; link.target = "_blank"; link.rel = "noopener";
+  link.textContent = label;
+  li.append(link);
+  el("sources").append(li);
+}
+
+// Poking: every character in the drawing, and the jury, can be clicked.
+document.querySelectorAll(".character").forEach(c => c.addEventListener("click", () => poke(c.dataset.who)));
+el("jury").addEventListener("click", () => poke("jury"));
+
+// Buttons, and the 1 / 2 / 3 keys as shortcuts for the replies.
+el("enter").onclick = newTrial;
+el("again").onclick = newTrial;
+el("mute").onclick = () => {
+  soundOn = !soundOn;
+  el("mute").textContent = soundOn ? "Sound on" : "Sound off";
+};
+document.addEventListener("keydown", event => {
+  if (el("trial").hidden || event.ctrlKey || event.metaKey || event.altKey) return;
+  const replies = document.querySelectorAll("#choices .card button");
+  const picked = replies[Number(event.key) - 1];
+  if (picked) picked.click();
+});
+</script>
+</body>
+</html>
